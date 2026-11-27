@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pesunga – Voice ledger for fruit shops</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;padding:12px;font:20px/1.4 "Noto Sans Tamil","Latha",system-ui,sans-serif;background:#f2f7ec;color:#14221a}
+h1{font-size:24px;margin:4px 0 10px}
+button{min-height:64px;font:inherit;font-weight:700;border-radius:14px;border:3px solid #14221a;background:#fff;color:#14221a;padding:8px 14px}
+#mic{width:100%;height:190px;font-size:38px;background:#0f5132;color:#fff;border-radius:32px}
+#mic.on{background:#b5173a;animation:p 1s infinite}
+@keyframes p{50%{opacity:.75}}
+.card{background:#fff;border:3px solid #14221a;border-radius:14px;padding:12px;margin:12px 0}
+#heard{min-height:30px;color:#3b4a40}
+#say{font-weight:700;font-size:22px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>button{flex:1}
+.big{font-size:30px;font-weight:800;color:#0f5132}
+#tick{display:none;font-size:56px;color:#0f5132;text-align:center}
+.no{background:#b5173a;color:#fff;border-color:#b5173a}.ok{background:#0f5132;color:#fff}
+ul{padding-left:22px;margin:6px 0}
+input{width:100%;min-height:64px;font:inherit;padding:8px 12px;border:3px solid #14221a;border-radius:14px;margin-bottom:8px}
+small{font-size:20px;color:#3b4a40}
+</style>
+</head>
+<body>
+<h1>பழக்கடை கணக்கு · Fruit shop ledger</h1>
+<button id="mic">பேசுங்க<br>Pesunga</button>
+<div id="heard"></div>
+<div class="card"><div id="say">Mic-a thotu pesunga.</div><div id="tick">✔</div></div>
+<div class="card" id="ask" hidden><div>Edhu pazham? · எது பழம்?</div><div class="row" id="choices"></div></div>
+<div class="card" id="pend" hidden><b id="ptxt"></b><br><small id="pnote"></small>
+<div class="row"><button class="no" id="no">இல்ல · Illa</button><button class="ok" id="yes" hidden>ஆமா · Aama</button></div></div>
+<div class="card" id="sum"></div>
+<div class="card"><b>Vaara insight · வார குறிப்பு</b><br><span id="wk"></span></div>
+<div class="card"><b>Last 5 entries · இன்று</b><ul id="list"></ul></div>
+<div class="row"><button id="profit">இன்று லாபம் · Today's profit</button><button id="undo">அது வேணாம் · Undo</button></div>
+<div class="card"><small>No mic? Type a sentence · மைக் இல்லையா?</small><br>
+<input id="txt" placeholder="Mosambi 20 kilo, 1200 rupees"><button id="send" style="width:100%">Send · அனுப்பு</button></div>
+<button id="reset" style="width:100%;font-weight:400">Reset sample data</button>
+<script>
+const $=id=>document.getElementById(id),K='pesunga_v1',DAYS=['Sun','Mon','Tues','Wednes','Thurs','Fri','Satur'];
+const RETRY='Sariya kekala, marubadiyum sollunga',UNREC='Purinjukala. Vaangunadhu, vitradhu, illa kedhu pochu-nu sollunga.';
+const FRUITS={pineapple:['pineapple','annasi','அன்னாசி'],mosambi:['mosambi','mousambi','sathukudi','சாத்துக்குடி','மொசம்பி'],apple:['apple','ஆப்பிள்'],banana:['banana','vazhai','vazhaipazham','வாழை'],orange:['orange','ஆரஞ்சு'],grapes:['grape','grapes','thiratchai','திராட்சை'],pomegranate:['pomegranate','madhulai','மாதுளை'],watermelon:['watermelon','tharpoosani','தர்பூசணி'],mango:['mango','maambazham','மாம்பழம்'],papaya:['papaya','pappali','பப்பாளி'],guava:['guava','koyya','கொய்யா']};
+const NUM={oru:1,onnu:1,one:1,rendu:2,two:2,moonu:3,three:3,naalu:4,four:4,anju:5,five:5,aaru:6,six:6,ezhu:7,seven:7,ettu:8,eight:8,onbadhu:9,nine:9,pathu:10,ten:10,irubadhu:20,twenty:20,muppadhu:30,thirty:30,naappadhu:40,forty:40,aimbadhu:50,fifty:50,nooru:100,hundred:100,half:.5,arai:.5};
+const TA=[['கிலோ','kilo'],['ரூபாய்','rupees'],['லாபம்','laabam'],['கெட்டு','kedhu'],['போச்சு','pochu'],['வாங்கினேன்','vaangunen'],['ஜூஸ்','juice'],['இன்னிக்கு','innikku'],['இன்று','innikku'],['எவ்வளவு','evlo'],['வேண்டாம்','venam'],['வேணாம்','venam'],['இல்ல','illa'],['அது','adhu'],['மூணு','moonu'],['இருபது','irubadhu']];
+const STOP=/^(kilo|kg|rupees|rs|juice|glass|glasses|sold|kedhu|pochu|innikku|vaangunen|vitten|dozen|piece|and|the)$/;
+const L={purchase:'Vaangunadhu',sale:'Vitradhu',wastage:'Kedhu'};
+const S={pending:null,ask:null,timer:null};let DB=[],rec=null;
+function seed(){const o=[],s0=new Date();s0.setHours(0,0,0,0);for(let i=6;i>=0;i--){const t=s0.getTime()-i*864e5,dow=new Date(t).getDay();let k=1;const a=(type,fruit,q,r)=>o.push({type,fruit,quantity_kg:q,amount_rupees:r,timestamp:t+6e4*k++});
+a('purchase','mosambi',20,1200);a('purchase','banana',12,360);a('purchase','apple',3,180);a('purchase','orange',3,160);
+a('sale','mosambi',null,1300);a('sale','orange',null,700);a('sale','apple',null,600);a('sale','banana',null,600);
+a('wastage','banana',dow==1?2.5:1,null);a('wastage','apple',.5,null);a('wastage','mosambi',.5,null)}return o}
+try{DB=JSON.parse(localStorage.getItem(K)||'null')}catch(e){}
+if(!DB||!DB.length){DB=seed();save()}
+function save(){try{localStorage.setItem(K,JSON.stringify(DB))}catch(e){}}
+const cap=s=>s[0].toUpperCase()+s.slice(1),dk=t=>new Date(t).toDateString();
+function avgPrice(f){const p=DB.filter(e=>e.type=='purchase'&&e.fruit==f&&e.quantity_kg),q=p.reduce((a,e)=>a+e.quantity_kg,0);return q?p.reduce((a,e)=>a+e.amount_rupees,0)/q:0}
+function summary(day){const es=DB.filter(e=>dk(e.timestamp)==day),sm=t=>es.filter(e=>e.type==t).reduce((a,e)=>a+e.amount_rupees,0),w=Math.round(es.filter(e=>e.type=='wastage').reduce((a,e)=>a+e.quantity_kg*avgPrice(e.fruit),0)),s=sm('sale'),c=sm('purchase');return{s,c,w,p:s-c-w}}
+function weekly(){const from=Date.now()-7*864e5,by={};DB.filter(e=>e.type=='wastage'&&e.timestamp>from).forEach(e=>{const x=by[e.fruit]=by[e.fruit]||{v:0,d:{}},d=new Date(e.timestamp).getDay();x.v+=e.quantity_kg*avgPrice(e.fruit);x.d[d]=(x.d[d]||0)+e.quantity_kg});const top=Object.keys(by).sort((a,b)=>by[b].v-by[a].v)[0];if(!top)return null;const dd=Object.entries(by[top].d).sort((a,b)=>b[1]-a[1])[0];return{fruit:top,kg:Math.max(1,Math.round(dd[1])),day:DAYS[dd[0]]}}
+function render(){const x=summary(new Date().toDateString());
+$('sum').innerHTML=`<b>Innikku · இன்று</b><br>Sales ₹${x.s} · Fruit cost ₹${x.c} · Wastage ₹${x.w}<br><span class="big">Profit ₹${x.p}</span>`;
+const w=weekly();$('wk').textContent=w?`${cap(w.fruit)} wastage was highest this week. Buy ${w.kg} kilo less on ${w.day}days.`:'—';
+const es=DB.filter(e=>dk(e.timestamp)==new Date().toDateString()).sort((a,b)=>b.timestamp-a.timestamp).slice(0,5);
+$('list').innerHTML=es.map(e=>`<li>${L[e.type]} · ${e.fruit||'juice'} ${e.quantity_kg!=null?e.quantity_kg+' kg ':''}${e.amount_rupees!=null?'₹'+e.amount_rupees:''}</li>`).join('')||'<li>Entry illa</li>';
+const P=S.pending;$('pend').hidden=!P;if(P){$('ptxt').textContent=readback(P.e);$('pnote').textContent=P.sus?'Romba adhigama irukku! Confirm?':'Saving in 3 seconds…';$('yes').hidden=!P.sus}}
+function say(t,cb){$('say').textContent=t;if(!('speechSynthesis' in window)){cb&&setTimeout(cb,1500);return}
+speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t),v=speechSynthesis.getVoices(),vo=v.find(x=>x.lang=='ta-IN')||v.find(x=>x.lang=='en-IN');
+if(vo){u.voice=vo;u.lang=vo.lang}else u.lang='en-IN';let d=0;const f=()=>{if(!d){d=1;cb&&cb()}};u.onend=f;u.onerror=f;setTimeout(f,9000);speechSynthesis.speak(u)}
+function norm(t){t=t.toLowerCase();TA.forEach(([a,b])=>t=t.split(a).join(' '+b+' '));return t.replace(/(\d),(\d)/g,'$1$2').replace(/₹/g,' rupees ').replace(/(\d)([a-z])/g,'$1 $2').replace(/[^a-z0-9.\u0b80-\u0bff\s]/g,' ').replace(/\s+/g,' ').trim()}
+function findFruit(tk){for(const f in FRUITS)if(FRUITS[f].some(a=>tk.some(w=>a.length>3&&w.startsWith(a)||w==a)))return f;return null}
+function unitOf(u){return/^(kilo|kilos|kg|kilogram)$/.test(u)?'kg':/^dozens?$/.test(u)?'doz':/^(piece|pieces|nos)$/.test(u)?'pc':/^glass(es)?$/.test(u)?'gl':/^(rupees|rupee|rs|rupai|rubai|rupaya)$/.test(u)?'rs':''}
+function nums(tk){const o=[];tk.forEach((w,i)=>{const v=/^\d+(\.\d+)?$/.test(w)?+w:NUM[w];if(v!==undefined)o.push({v,unit:unitOf(tk[i+1]||'')})});return o}
+function intent(t){if(/\b(adhu venam|undo)\b/.test(t))return'undo';if(/laabam|profit|evlo|adhigama|kedudhu/.test(t))return'q';
+if(/kedhu|\bkedu\b|kettu|pochu|waste|spoil|rotten/.test(t))return'wastage';if(/juice|glass|sold|vitten|vitra|sale/.test(t))return'sale';if(/vaang|bought|buy|kilo|kg|dozen|purchase/.test(t))return'purchase';return null}
+function build(t,it){const tk=t.split(' '),e={type:it,fruit:findFruit(tk),quantity_kg:null,amount_rupees:null},bare=[];
+nums(tk).forEach(n=>{const u=n.unit;if(u=='rs')e.amount_rupees=n.v;else if(u=='kg')e.quantity_kg=n.v;else if(u=='doz')e.quantity_kg=n.v*1.5;else if(u=='pc')e.quantity_kg=+(n.v*.15).toFixed(2);else if(u=='gl')e.glasses=n.v;else bare.push(n.v)});
+if(bare.length){if(it=='wastage'){if(e.quantity_kg==null)e.quantity_kg=bare[0]}else if(e.amount_rupees==null)e.amount_rupees=bare[bare.length-1]}
+if(it=='wastage')e.amount_rupees=null;
+if(!e.fruit)e.cand=tk.find(w=>!/\d/.test(w)&&NUM[w]===undefined&&!STOP.test(w)&&!/^(vaang|vitt|ked|innikku)/.test(w)&&w.length>2)||'';return e}
+function lev(a,b){const m=[];for(let i=0;i<=a.length;i++)m[i]=[i];for(let j=1;j<=b.length;j++)m[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)m[i][j]=Math.min(m[i-1][j]+1,m[i][j-1]+1,m[i-1][j-1]+(a[i-1]==b[j-1]?0:1));return m[a.length][b.length]}
+function closest(w){if(!w)return['mosambi','banana'];return Object.keys(FRUITS).map(f=>[f,Math.min(...FRUITS[f].map(a=>lev(w,a)))]).sort((a,b)=>a[1]-b[1]).slice(0,2).map(x=>x[0])}
+function need(e){if(e.type!='sale'&&!e.fruit)return'fruit';if(e.type!='sale'&&e.quantity_kg==null)return'qty';if(e.type!='wastage'&&e.amount_rupees==null)return'amt'}
+function proceed(e){const n=need(e);if(!n)return stage(e);S.ask={e,n};
+if(n=='fruit'){$('choices').innerHTML='';closest(e.cand).forEach(f=>{const b=document.createElement('button');b.textContent=cap(f);b.onclick=()=>{e.fruit=f;S.ask=null;$('ask').hidden=true;proceed(e)};$('choices').appendChild(b)});$('ask').hidden=false;say('Edhu pazham?')}
+else say(n=='qty'?'Evlo kilo?':'Evlo rupees?')}
+function fill(t){const{e,n}=S.ask,tk=t.split(' ');if(n=='fruit'){const f=findFruit(tk);if(!f)return false;e.fruit=f}else{const x=nums(tk)[0];if(!x)return false;if(n=='qty')e.quantity_kg=x.v*(x.unit=='doz'?1.5:1);else e.amount_rupees=x.v}S.ask=null;$('ask').hidden=true;proceed(e);return true}
+function suspicious(e){const g=x=>e.type=='wastage'?x.quantity_kg:x.amount_rupees,h=DB.filter(x=>x.type==e.type&&x.fruit==e.fruit).map(g).filter(Boolean);if(h.length<2)return false;const r=h.reduce((a,b)=>a+b)/h.length,v=g(e);return v>=r*8||v<=r/8}
+function readback(e){const f=e.fruit?cap(e.fruit)+' ':'';return e.type=='purchase'?`${f}${e.quantity_kg} kilo, ${e.amount_rupees} rupees.`:e.type=='sale'?`${f}juice ${e.glasses?e.glasses+' glass, ':''}${e.amount_rupees} rupees.`:`${f}${e.quantity_kg} kilo kedhu pochu.`}
+function stage(e){const sus=suspicious(e);S.pending={e,sus};render();say(readback(e)+(sus?' Romba adhigama irukku. Sariya? Aama-nu sollunga.':' Sari?'),()=>{if(S.pending&&S.pending.e===e&&!sus){clearTimeout(S.timer);S.timer=setTimeout(commit,3000)}})}
+function commit(){clearTimeout(S.timer);const P=S.pending;if(!P)return;const e=P.e;delete e.cand;e.timestamp=Date.now();DB.push(e);save();S.pending=null;render();$('tick').style.display='block';setTimeout(()=>$('tick').style.display='none',1800)}
+function cancel(){clearTimeout(S.timer);S.pending=null;render();say('Sari, cancel pannitten.')}
+function answer(t){let s;if(/adhigama|kedudhu/.test(t)){const w=weekly();s=w?`${cap(w.fruit)} wastage was highest this week. Buy ${w.kg} kilo less on ${w.day}days.`:'Indha vaaram kedhu ethum illa.'}else{const x=summary(new Date().toDateString());s=`Sales ${x.s} rupees, fruit cost ${x.c}, wastage ${x.w}, profit ${x.p}.`}say(s)}
+function handle(raw,conf){$('heard').textContent='“'+raw+'”';if(conf&&conf<.45)return say(RETRY);const t=norm(raw);if(!t)return say(RETRY);
+const P=S.pending;if(P){if(/\b(illa|venam|no|cancel)\b/.test(t))return cancel();if(P.sus){if(/\b(aama|sari|yes|ok|okay)\b/.test(t))return commit();S.pending=null;render()}else commit()}
+if(S.ask){if(/\b(illa|venam)\b/.test(t)){S.ask=null;$('ask').hidden=true;return say('Sari.')}if(fill(t))return;S.ask=null;$('ask').hidden=true}
+const it=intent(t);if(it=='undo'){const x=DB.pop();save();render();return say(x?'Sari, last entry delete pannitten.':'Entry illa.')}
+if(it=='q')return answer(t);if(!it)return say(UNREC);proceed(build(t,it))}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function listen(lang,retry){if(!SR){$('heard').textContent='Mic not supported – use the text box below.';return}
+speechSynthesis.cancel();const r=rec=new SR();r.lang=lang;r.continuous=true;r.interimResults=true;let txt='',conf=1,sil;
+const stop=()=>{try{r.stop()}catch(e){}};
+r.onresult=e=>{clearTimeout(sil);let f='',c=[];for(let i=0;i<e.results.length;i++){f+=e.results[i][0].transcript+' ';if(e.results[i].isFinal)c.push(e.results[i][0].confidence)}txt=f.trim();conf=c.length?Math.min(...c):1;$('heard').textContent=txt+'…';sil=setTimeout(stop,2000)};
+r.onend=()=>{clearTimeout(sil);$('mic').classList.remove('on');rec=null;if(txt)handle(txt,conf);else if(retry)listen('en-IN',false);else say(RETRY)};
+r.onerror=()=>{};sil=setTimeout(stop,8000);r.start();$('mic').classList.add('on')}
+$('mic').onclick=()=>{if(rec){try{rec.stop()}catch(e){}}else listen('ta-IN',true)};
+$('no').onclick=cancel;$('yes').onclick=commit;
+$('profit').onclick=()=>handle('innikku evlo laabam');$('undo').onclick=()=>handle('adhu venam');
+$('send').onclick=()=>{const v=$('txt').value.trim();if(v){handle(v);$('txt').value=''}};
+$('reset').onclick=()=>{DB=seed();save();S.pending=S.ask=null;$('ask').hidden=true;render()};
+if('speechSynthesis' in window)speechSynthesis.getVoices();
+render();
+</script>
+</body>
+</html>
